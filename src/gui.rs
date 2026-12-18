@@ -17,20 +17,20 @@ use crate::i18n::{fill, t, Lang};
 use crate::png_decode::decode_png;
 use crate::{image_to_rgba, render};
 
-// ---- Fluent 令牌 ----
-const MICA: Color32 = Color32::from_rgb(30, 30, 30); // 主体底色
-const CARD: Color32 = Color32::from_rgb(43, 43, 43); // 浮层卡片
-const CARD_HI: Color32 = Color32::from_rgb(54, 54, 54);
-const FIELD: Color32 = Color32::from_rgb(22, 22, 22); // 输入框底色
-const STROKE: Color32 = Color32::from_rgb(58, 58, 58);
-const STROKE_HI: Color32 = Color32::from_rgb(76, 76, 76);
-const TEXT: Color32 = Color32::from_rgb(240, 240, 240);
-const TEXT_2: Color32 = Color32::from_rgb(172, 172, 172);
-const TEXT_3: Color32 = Color32::from_rgb(112, 112, 112);
-const ACCENT: Color32 = Color32::from_rgb(76, 194, 255); // 系统强调色（深色）
-const ACCENT_INK: Color32 = Color32::from_rgb(4, 32, 44);
-const OK: Color32 = Color32::from_rgb(79, 208, 122);
-const ERR: Color32 = Color32::from_rgb(255, 107, 107);
+// ---- Fluent 令牌（浅色） ----
+const MICA: Color32 = Color32::from_rgb(243, 243, 243); // 主体底色（Mica 浅色）
+const CARD: Color32 = Color32::from_rgb(255, 255, 255); // 浮层卡片
+const CARD_HI: Color32 = Color32::from_rgb(238, 238, 238);
+const FIELD: Color32 = Color32::from_rgb(250, 250, 250); // 输入框底色
+const STROKE: Color32 = Color32::from_rgb(226, 226, 226);
+const STROKE_HI: Color32 = Color32::from_rgb(203, 203, 203);
+const TEXT: Color32 = Color32::from_rgb(26, 26, 26);
+const TEXT_2: Color32 = Color32::from_rgb(90, 90, 90);
+const TEXT_3: Color32 = Color32::from_rgb(135, 135, 135);
+const ACCENT: Color32 = Color32::from_rgb(0, 103, 192); // 系统强调色（浅色）
+const ACCENT_INK: Color32 = Color32::WHITE;
+const OK: Color32 = Color32::from_rgb(16, 124, 16);
+const ERR: Color32 = Color32::from_rgb(196, 43, 28);
 const CLOSE_HOVER: Color32 = Color32::from_rgb(196, 43, 28);
 
 /// GitHub 同款 shields.io 徽章（2x PNG，运行时用内置解码器解开）。
@@ -115,6 +115,7 @@ impl App {
     fn new(cc: &eframe::CreationContext) -> App {
         install_fonts(&cc.egui_ctx);
         install_style(&cc.egui_ctx);
+        apply_rounded_corners(cc);
         let args: Vec<String> = std::env::args().collect();
         let lang = args
             .iter()
@@ -246,7 +247,7 @@ impl App {
         let lang = self.lang;
         egui::TopBottomPanel::top("titlebar")
             .exact_height(48.0)
-            .frame(Frame::new().fill(MICA).inner_margin(Margin::symmetric(10, 0)))
+            .frame(Frame::new().fill(MICA).inner_margin(Margin { left: 10, top: 0, right: 4, bottom: 0 }))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     // 标题区（可拖动）
@@ -289,15 +290,15 @@ impl App {
                     // 窗口按钮
                     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let close = caption_button(ui, "\u{2715}", t(lang, "cap_close"), CLOSE_HOVER);
-                        if close {
+                        if caption_button(ui, CapKind::Close, t(lang, "cap_close")) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        let max = caption_button(ui, "\u{25A1}", if maximized { t(lang, "cap_restore") } else { t(lang, "cap_max") }, CARD_HI);
-                        if max {
+                        let max_kind = if maximized { CapKind::Restore } else { CapKind::Max };
+                        let max_tip = if maximized { t(lang, "cap_restore") } else { t(lang, "cap_max") };
+                        if caption_button(ui, max_kind, max_tip) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                         }
-                        if caption_button(ui, "\u{2013}", t(lang, "cap_min"), CARD_HI) {
+                        if caption_button(ui, CapKind::Min, t(lang, "cap_min")) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
                     });
@@ -674,22 +675,97 @@ impl eframe::App for App {
     }
 }
 
-/// 标题栏上的小窗口按钮。
-fn caption_button(ui: &mut egui::Ui, glyph: &str, tip: &str, hover: Color32) -> bool {
-    let btn = egui::Button::new(RichText::new(glyph).color(TEXT_2).size(12.0))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT))
-        .min_size(Vec2::new(30.0, 30.0));
-    let resp = ui.add(btn);
-    if resp.hovered() {
-        let rect = resp.rect;
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), hover);
+/// 标题栏窗口按钮的种类（图形全部手绘，不用字体字形，避免不同字体下大小不一）。
+#[derive(Clone, Copy)]
+enum CapKind {
+    Min,
+    Max,
+    Restore,
+    Close,
+}
+
+/// 标题栏上的窗口按钮：46x32，hover 时铺底色，图标用线段/矩形手绘。
+fn caption_button(ui: &mut egui::Ui, kind: CapKind, tip: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(46.0, 32.0), egui::Sense::click());
+    let hovered = resp.hovered();
+    let is_close = matches!(kind, CapKind::Close);
+    if hovered {
+        let bg = if is_close { CLOSE_HOVER } else { CARD_HI };
+        ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
+    }
+    let color = if hovered && is_close {
+        Color32::WHITE
+    } else {
+        TEXT_2
+    };
+    let p = ui.painter();
+    let c = rect.center();
+    let line = Stroke::new(1.0_f32, color);
+    match kind {
+        CapKind::Min => {
+            p.line_segment([c - Vec2::new(5.0, 1.0), c + Vec2::new(5.0, 1.0)], line);
+        }
+        CapKind::Max => {
+            let r = Rect::from_center_size(c - Vec2::new(0.5, 0.5), Vec2::new(9.0, 9.0));
+            p.rect_stroke(r, CornerRadius::ZERO, line, egui::StrokeKind::Middle);
+        }
+        CapKind::Restore => {
+            let back = Rect::from_center_size(c + Vec2::new(1.5, -1.5), Vec2::new(8.0, 8.0));
+            let front = Rect::from_center_size(c - Vec2::new(1.5, 1.5), Vec2::new(8.0, 8.0));
+            p.rect_stroke(back, CornerRadius::ZERO, line, egui::StrokeKind::Middle);
+            p.rect_filled(front, CornerRadius::ZERO, MICA);
+            p.rect_stroke(front, CornerRadius::ZERO, line, egui::StrokeKind::Middle);
+        }
+        CapKind::Close => {
+            p.line_segment(
+                [c - Vec2::new(4.5, 4.5), c + Vec2::new(4.5, 4.5)],
+                line,
+            );
+            p.line_segment(
+                [c - Vec2::new(4.5, -4.5), c + Vec2::new(4.5, -4.5)],
+                line,
+            );
+        }
     }
     let clicked = resp.clicked();
     resp.on_hover_text(tip);
     clicked
 }
+
+/// Win11 圆角窗口：DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE = 圆角)。
+#[cfg(windows)]
+fn apply_rounded_corners(cc: &eframe::CreationContext) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut std::ffi::c_void,
+            attr: u32,
+            value: *const std::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: i32 = 2;
+
+    let Ok(handle) = cc.window_handle() else {
+        return;
+    };
+    if let RawWindowHandle::Win32(w) = handle.as_raw() {
+        unsafe {
+            DwmSetWindowAttribute(
+                w.hwnd.get() as *mut std::ffi::c_void,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &DWMWCP_ROUND as *const i32 as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_rounded_corners(_cc: &eframe::CreationContext) {}
 
 /// 界面字体：Segoe UI（拉丁）+ 微软雅黑（中文）。
 fn install_fonts(ctx: &egui::Context) {

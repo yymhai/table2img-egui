@@ -2251,6 +2251,7 @@ dependencies = [
  "egui",
  "flate2",
  "fontdb",
+ "raw-window-handle",
  "tiny-skia",
 ]
 

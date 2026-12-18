@@ -11,6 +11,7 @@ fontdb = "0.16"
 eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
 egui = "0.32"
 arboard = "3"
+raw-window-handle = "0.6"
 
 [profile.release]
 opt-level = "z"
