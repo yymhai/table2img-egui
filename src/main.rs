@@ -14,6 +14,7 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod gui;
+mod i18n;
 mod png;
 mod xlsx;
 
@@ -335,7 +336,7 @@ pub fn render(xlsx_path: &str, scale: i32) -> Result<(Image, LayoutInfo), String
     let wpx = *xs.last().unwrap() + 16 * s;
     let hpx = *ys.last().unwrap() + 16 * s;
 
-    let mut pix = Pixmap::new(wpx as u32, hpx as u32).ok_or("画布创建失败")?;
+    let mut pix = Pixmap::new(wpx as u32, hpx as u32).ok_or("canvas creation failed")?;
     fill_rect(&mut pix, 0, 0, wpx, hpx, 0xFFFFFF);
 
     // 合并 map
@@ -599,7 +600,7 @@ fn main() {
                             .to_string()
                     });
                 if let Err(e) = write_png(&out, &img) {
-                    eprintln!("写入失败: {}", e);
+                    eprintln!("write failed: {}", e);
                     std::process::exit(2);
                 }
                 let json = layout_json(&info);
@@ -623,7 +624,7 @@ fn main() {
                 }
             }
             Err(e) => {
-                eprintln!("渲染失败: {}", e);
+                eprintln!("render failed: {}", e);
                 std::process::exit(1);
             }
         }
@@ -682,7 +683,7 @@ fn main() {
                 }
             }
             Err(e) => {
-                eprintln!("渲染失败: {}", e);
+                eprintln!("render failed: {}", e);
                 std::process::exit(1);
             }
         }

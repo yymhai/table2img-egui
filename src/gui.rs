@@ -2,6 +2,9 @@
 //!
 //! 预览默认「适应窗口」（按可用区域等比缩放，不裁切、不拉伸），
 //! 也可以固定缩放百分比并滚动查看。
+//!
+//! 界面文案中英双语：标题栏右侧按钮切换，语言存 App::lang；
+//! 状态行与图片信息在绘制时按当前语言渲染，所以切换后立即生效。
 
 use std::path::Path;
 
@@ -10,6 +13,7 @@ use egui::{
     Stroke, Vec2, ViewportBuilder,
 };
 
+use crate::i18n::{fill, t, Lang};
 use crate::{image_to_rgba, render};
 
 const BG: Color32 = Color32::from_rgb(238, 241, 246);
@@ -21,6 +25,9 @@ const ACCENT: Color32 = Color32::from_rgb(47, 111, 237);
 const OK: Color32 = Color32::from_rgb(31, 157, 85);
 const ERR: Color32 = Color32::from_rgb(192, 57, 43);
 
+/// 作者 B 站主页（底栏徽章点击后用系统默认浏览器打开）。
+const BILIBILI_URL: &str = "https://space.bilibili.com/385101157";
+
 #[derive(Clone, Copy, PartialEq)]
 enum Zoom {
     /// 适应窗口：按可用区域等比缩放
@@ -29,13 +36,51 @@ enum Zoom {
     Fixed(f32),
 }
 
+/// 状态行内容：保存结构化数据，绘制时按当前语言渲染（切换语言立即生效）。
+enum Status {
+    Hint,
+    NeedFile,
+    Converting(String),
+    PngErr(String),
+    WriteErr(String),
+    Generated(String),
+    ConvertErr(String),
+    NoCopy,
+    Copied,
+    CopyErr(String),
+    ClipErr(String),
+    NoOpen,
+    OpenErr,
+}
+
+impl Status {
+    fn text(&self, lang: Lang) -> String {
+        match self {
+            Status::Hint => t(lang, "status_hint").to_string(),
+            Status::NeedFile => t(lang, "status_need_file").to_string(),
+            Status::Converting(p) => fill(lang, "status_converting", &[p]),
+            Status::PngErr(e) => fill(lang, "status_png_err", &[e]),
+            Status::WriteErr(e) => fill(lang, "status_write_err", &[e]),
+            Status::Generated(p) => fill(lang, "status_generated", &[p]),
+            Status::ConvertErr(e) => fill(lang, "status_convert_err", &[e]),
+            Status::NoCopy => t(lang, "status_no_copy").to_string(),
+            Status::Copied => t(lang, "status_copied").to_string(),
+            Status::CopyErr(e) => fill(lang, "status_copy_err", &[e]),
+            Status::ClipErr(e) => fill(lang, "status_clip_err", &[e]),
+            Status::NoOpen => t(lang, "status_no_open").to_string(),
+            Status::OpenErr => t(lang, "status_open_err").to_string(),
+        }
+    }
+}
+
 pub struct App {
     path: String,
-    status: String,
-    status_err: bool,
+    lang: Lang,
+    status: Status,
     texture: Option<egui::TextureHandle>,
     rgba: Option<Vec<u8>>,
-    meta: String,
+    /// 图片信息：(宽, 高, MDW, 字体名)，绘制时按语言格式化。
+    meta: Option<(String, String, String, String)>,
     img_w: u32,
     img_h: u32,
     zoom: Zoom,
@@ -47,16 +92,25 @@ impl App {
     fn new(cc: &eframe::CreationContext) -> App {
         install_fonts(&cc.egui_ctx);
         install_style(&cc.egui_ctx);
+        let args: Vec<String> = std::env::args().collect();
+        let lang = args
+            .iter()
+            .position(|a| a == "--lang")
+            .and_then(|i| args.get(i + 1))
+            .map(|v| Lang::parse(v))
+            .unwrap_or(Lang::Zh);
+        let path = args
+            .get(1)
+            .filter(|a| !a.starts_with("--"))
+            .cloned()
+            .unwrap_or_default();
         App {
-            path: std::env::args()
-                .nth(1)
-                .filter(|a| !a.starts_with("--"))
-                .unwrap_or_default(),
-            status: "把 .xlsx 拖进窗口，或在上方填路径后点「转换」".to_string(),
-            status_err: false,
+            path,
+            lang,
+            status: Status::Hint,
             texture: None,
             rgba: None,
-            meta: String::new(),
+            meta: None,
             img_w: 0,
             img_h: 0,
             zoom: Zoom::Fit,
@@ -67,19 +121,16 @@ impl App {
 
     fn convert(&mut self, ctx: &egui::Context, path: &str) {
         if path.is_empty() {
-            self.status = "请先选择 xlsx 文件".to_string();
-            self.status_err = true;
+            self.status = Status::NeedFile;
             return;
         }
-        self.status = format!("正在转换 {} ...", path);
-        self.status_err = false;
+        self.status = Status::Converting(path.to_string());
         match render(path, 2) {
             Ok((img, info)) => {
                 let bytes = match crate::png::encode_png(&img) {
                     Ok(b) => b,
                     Err(e) => {
-                        self.status = format!("PNG 编码失败: {}", e);
-                        self.status_err = true;
+                        self.status = Status::PngErr(e.to_string());
                         return;
                     }
                 };
@@ -88,36 +139,35 @@ impl App {
                     .to_string_lossy()
                     .to_string();
                 if let Err(e) = std::fs::write(&out, &bytes) {
-                    self.status = format!("写入 PNG 失败: {}", e);
-                    self.status_err = true;
+                    self.status = Status::WriteErr(e.to_string());
                     return;
                 }
                 let rgba = image_to_rgba(&img);
-                let ci = egui::ColorImage::from_rgba_unmultiplied([img.w as usize, img.h as usize], &rgba);
+                let ci =
+                    egui::ColorImage::from_rgba_unmultiplied([img.w as usize, img.h as usize], &rgba);
                 self.texture = Some(ctx.load_texture("preview", ci, egui::TextureOptions::LINEAR));
                 self.rgba = Some(rgba);
                 self.img_w = img.w as u32;
                 self.img_h = img.h as u32;
                 self.zoom = Zoom::Fit;
                 self.out_png = Some(out.clone());
-                self.meta = format!(
-                    "{} x {} px（2x 高清） · MDW {} · 字体 {}",
-                    info.width, info.height, info.mdw, info.font_family
-                );
-                self.status = format!("已生成 {}", out);
-                self.status_err = false;
+                self.meta = Some((
+                    format!("{}", info.width),
+                    format!("{}", info.height),
+                    format!("{}", info.mdw),
+                    info.font_family.clone(),
+                ));
+                self.status = Status::Generated(out);
             }
             Err(e) => {
-                self.status = format!("转换失败: {}", e);
-                self.status_err = true;
+                self.status = Status::ConvertErr(e.to_string());
             }
         }
     }
 
     fn copy_image(&mut self) {
         let Some(bytes) = self.rgba.clone() else {
-            self.status = "还没有可复制的图片".to_string();
-            self.status_err = true;
+            self.status = Status::NoCopy;
             return;
         };
         let w = self.img_w as usize;
@@ -131,51 +181,53 @@ impl App {
                 };
                 match cb.set_image(data) {
                     Ok(()) => {
-                        self.status = "图片已复制到剪贴板（可直接 Ctrl+V 粘贴）".to_string();
-                        self.status_err = false;
+                        self.status = Status::Copied;
                     }
                     Err(e) => {
-                        self.status = format!("复制失败: {}", e);
-                        self.status_err = true;
+                        self.status = Status::CopyErr(e.to_string());
                     }
                 }
             }
             Err(e) => {
-                self.status = format!("剪贴板不可用: {}", e);
-                self.status_err = true;
+                self.status = Status::ClipErr(e.to_string());
             }
         }
     }
 
     fn open_image(&mut self) {
         let Some(p) = self.out_png.clone() else {
-            self.status = "还没有可打开的图片".to_string();
-            self.status_err = true;
+            self.status = Status::NoOpen;
             return;
         };
         let ok = open_with_default(&p);
         if !ok {
-            self.status = "打开失败：系统没有可用的默认看图程序".to_string();
-            self.status_err = true;
+            self.status = Status::OpenErr;
         }
     }
 
     fn header(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
         egui::TopBottomPanel::top("header")
             .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(18, 14)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("表格转图片工具").size(20.0).strong().color(TEXT));
+                    ui.label(RichText::new(t(lang, "app_title")).size(20.0).strong().color(TEXT));
                     ui.label(
-                        RichText::new("Rust + egui 跨平台原型 · xlsx → 高清 PNG")
+                        RichText::new(t(lang, "app_subtitle"))
                             .size(12.0)
                             .color(MUTED),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("打开图片").clicked() {
+                        if ui.button(lang.switch_label()).clicked() {
+                            self.lang = lang.toggle();
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                                t(self.lang, "win_title").to_string(),
+                            ));
+                        }
+                        if ui.button(t(self.lang, "btn_open")).clicked() {
                             self.open_image();
                         }
-                        if ui.button("复制图片").clicked() {
+                        if ui.button(t(self.lang, "btn_copy")).clicked() {
                             self.copy_image();
                         }
                     });
@@ -196,30 +248,57 @@ impl App {
                             let resp = ui.add(
                                 egui::TextEdit::singleline(&mut text)
                                     .desired_width(field_w)
-                                    .hint_text("把 .xlsx 拖进来，或粘贴完整路径"),
+                                    .hint_text(t(self.lang, "hint_path")),
                             );
                             if resp.changed() {
                                 self.path = text.clone();
                             }
-                            if ui.add_sized([btn_w, 26.0], egui::Button::new("转换")).clicked() {
+                            if ui
+                                .add_sized(
+                                    [btn_w, 26.0],
+                                    egui::Button::new(t(self.lang, "btn_convert")),
+                                )
+                                .clicked()
+                            {
                                 let p = self.path.clone();
                                 self.convert(ctx, &p);
                             }
                         });
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            let dot = if self.status_err { ERR } else { OK };
+                            let err = matches!(
+                                self.status,
+                                Status::NeedFile
+                                    | Status::PngErr(_)
+                                    | Status::WriteErr(_)
+                                    | Status::ConvertErr(_)
+                                    | Status::NoCopy
+                                    | Status::CopyErr(_)
+                                    | Status::ClipErr(_)
+                                    | Status::NoOpen
+                                    | Status::OpenErr
+                            );
+                            let dot = if err { ERR } else { OK };
                             ui.label(RichText::new("●").size(11.0).color(dot));
-                            ui.label(RichText::new(&self.status).color(TEXT));
+                            ui.label(RichText::new(self.status.text(self.lang)).color(TEXT));
                         });
-                        if !self.meta.is_empty() {
-                            ui.label(RichText::new(&self.meta).size(12.0).color(MUTED));
+                        if let Some((w, h, mdw, font)) = &self.meta {
+                            ui.label(
+                                RichText::new(fill(
+                                    self.lang,
+                                    "meta_line",
+                                    &[w, h, mdw, font],
+                                ))
+                                .size(12.0)
+                                .color(MUTED),
+                            );
                         }
                     });
             });
     }
 
     fn preview(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
         egui::CentralPanel::default()
             .frame(Frame::new().fill(BG))
             .show(ctx, |ui| {
@@ -245,7 +324,8 @@ impl App {
                     egui::ScrollArea::both()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            let (rect, _) = ui.allocate_exact_size(Vec2::new(dw, dh), egui::Sense::hover());
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::new(dw, dh), egui::Sense::hover());
                             self.paint_preview(ui, rect);
                         });
                 } else {
@@ -276,7 +356,7 @@ impl App {
                     ui.painter().text(
                         area.center(),
                         Align2::CENTER_CENTER,
-                        "松开鼠标即可转换",
+                        t(lang, "drop_hint"),
                         FontId::new(18.0, egui::FontFamily::Proportional),
                         ACCENT,
                     );
@@ -310,7 +390,7 @@ impl App {
                 ui.painter().text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    "把 .xlsx 拖到这里，或在上方输入路径后点「转换」",
+                    t(self.lang, "empty_hint"),
                     FontId::proportional(15.0),
                     MUTED,
                 );
@@ -319,18 +399,23 @@ impl App {
     }
 
     fn footer(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
         egui::TopBottomPanel::bottom("footer")
             .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(18, 10)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(self.zoom == Zoom::Fit, "适应窗口").clicked() {
+                    if ui
+                        .selectable_label(self.zoom == Zoom::Fit, t(lang, "zoom_fit"))
+                        .clicked()
+                    {
                         self.zoom = Zoom::Fit;
                     }
-                    if ui.selectable_label(
-                        matches!(self.zoom, Zoom::Fixed(z) if (z - 1.0).abs() < 0.001),
-                        "原始大小",
-                    )
-                    .clicked()
+                    if ui
+                        .selectable_label(
+                            matches!(self.zoom, Zoom::Fixed(z) if (z - 1.0).abs() < 0.001),
+                            t(lang, "zoom_original"),
+                        )
+                        .clicked()
                     {
                         self.zoom = Zoom::Fixed(1.0);
                     }
@@ -343,15 +428,31 @@ impl App {
                         self.zoom = Zoom::Fixed((cur + 0.1).min(8.0));
                     }
                     ui.label(
-                        RichText::new(format!("缩放 {:.0}%", self.zoom_pct * 100.0))
+                        RichText::new(fill(
+                            lang,
+                            "zoom_label",
+                            &[&format!("{:.0}", self.zoom_pct * 100.0)],
+                        ))
                             .size(12.0)
                             .color(MUTED),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // 作者 B 站徽章（点击用系统默认浏览器打开主页）
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("哔哩哔哩 · 云樱梦海")
+                                        .size(12.0)
+                                        .strong()
+                                        .color(Color32::from_rgb(251, 114, 153)),
+                                ),
+                            )
+                            .clicked()
+                        {
+                            open_with_default(BILIBILI_URL);
+                        }
                         ui.label(
-                            RichText::new("拖入 xlsx 即可转换 · 同目录生成同名 PNG")
-                                .size(12.0)
-                                .color(MUTED),
+                            RichText::new(t(lang, "footer_hint")).size(12.0).color(MUTED),
                         );
                     });
                 });
@@ -466,11 +567,11 @@ pub fn run() {
         viewport: ViewportBuilder::default()
             .with_inner_size([1080.0, 780.0])
             .with_min_inner_size([560.0, 420.0])
-            .with_title("表格转图片工具（egui 跨平台原型）"),
+            .with_title("Table to Image (egui cross-platform prototype)"),
         ..Default::default()
     };
     if let Err(e) = eframe::run_native(
-        "表格转图片工具（egui 跨平台原型）",
+        "Table to Image (egui cross-platform prototype)",
         options,
         Box::new(move |cc| {
             let mut app = App::new(cc);
@@ -481,6 +582,6 @@ pub fn run() {
             Ok(Box::new(app))
         }),
     ) {
-        eprintln!("窗口启动失败: {}", e);
+        eprintln!("Failed to start window: {}", e);
     }
 }

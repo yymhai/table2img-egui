@@ -2,6 +2,8 @@
 
 > 语言 / Language: **[简体中文](README.md)** · [English](README_en.md)
 
+[![Bilibili](https://img.shields.io/badge/Bilibili-%E4%BA%91%E6%A8%B1%E6%A2%A6%E6%B5%B7-FB7299?logo=bilibili&logoColor=white)](https://space.bilibili.com/385101157)
+
 把 .xlsx 工作表**原样**渲染成高清 PNG 的小工具。本仓库是 Windows 版 table2img
 （原生 Win32/GDI，exe 约 423 KB）的**跨平台原型**：数据层复用同一套纯 Rust 代码，
 渲染层换成 **tiny-skia（矩形/边框）+ cosmic-text（文本排版与栅格化）**，
@@ -40,6 +42,8 @@
   - 列宽：px = floor((256*w + floor(128/MDW)) / 256 * MDW)，MDW 取 Normal 字体 0-9 的最大数字宽
   - 行高：只认带 customHeight 的 ht，pt → px 向下取整
   - 主题色：在 HSL 亮度上应用 tint
+- **界面中英双语**：标题栏右侧按钮一键切换（中文 / EN），状态提示、图片信息、窗口标题随语言即时更新；
+  也可在启动时用 `--lang en`（或 `--lang zh`）指定语言
 - **CLI**（无窗口，便于批处理/定时任务）
   - render 模式：出 PNG + 布局 JSON（列边界、行边界、每格文字位置）
   - selftest 模式：出图 + 写剪贴板 + 自检 JSON
@@ -127,3 +131,9 @@ extract_core.py    由旧版 main.rs 重新生成 src/xlsx.rs 的脚本
 - **拖放批量转换**（把 .xlsx 拖到 bat 图标上）：脚本用通配符定位 exe，避免 bat 内出现中文路径导致不同代码页乱码；
   转换用 --no-layout，不会在图片旁边留下多余的布局 JSON。
 - **release 是 GUI 子系统**：双击不弹 cmd 窗口；CLI 结果一律写文件（stdout 不可用）。
+
+## 作者 / Author
+
+[![Bilibili](https://img.shields.io/badge/Bilibili-%E4%BA%91%E6%A8%B1%E6%A2%A6%E6%B5%B7-FB7299?logo=bilibili&logoColor=white)](https://space.bilibili.com/385101157)
+
+B 站主页：[云樱梦海](https://space.bilibili.com/385101157)

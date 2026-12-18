@@ -2,6 +2,8 @@
 
 > Language: **[English](README_en.md)** · [简体中文](README.md)
 
+[![Bilibili](https://img.shields.io/badge/Bilibili-%E4%BA%91%E6%A8%B1%E6%A2%A6%E6%B5%B7-FB7299?logo=bilibili&logoColor=white)](https://space.bilibili.com/385101157)
+
 A small tool that renders an .xlsx worksheet **pixel-faithfully** into a high-resolution PNG.
 This repository is the **cross-platform prototype** of the Windows-only table2img
 (native Win32/GDI, ~423 KB exe): the data layer is the same pure-Rust code, while the
@@ -48,6 +50,9 @@ See "Comparison scripts" below to reproduce.
     digit width (0-9) of the Normal style font
   - Row height: only a row height carrying customHeight counts; pt -> px floors
   - Theme colors: tint applied on HSL lightness
+- **Bilingual UI**: switch between Chinese and English with the button at the top right;
+  status messages, image info and the window title update instantly. You can also pick a
+  language at startup with `--lang en` (or `--lang zh`)
 - **CLI** (no window, for batch jobs and scheduled tasks)
   - render mode: PNG + layout JSON (column bounds, row bounds, per-cell text positions)
   - selftest mode: image + clipboard + self-check JSON
@@ -144,3 +149,9 @@ extract_core.py    Script that regenerates src/xlsx.rs from the old main.rs
   code page; it passes --no-layout so no stray layout JSON is left next to the image.
 - **Releases are GUI subsystem**: double-clicking opens no console window; all CLI results are
   written to files (stdout is unavailable).
+
+## Author
+
+[![Bilibili](https://img.shields.io/badge/Bilibili-%E4%BA%91%E6%A8%B1%E6%A2%A6%E6%B5%B7-FB7299?logo=bilibili&logoColor=white)](https://space.bilibili.com/385101157)
+
+Bilibili profile: [云樱梦海](https://space.bilibili.com/385101157)
