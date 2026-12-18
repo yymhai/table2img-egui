@@ -438,17 +438,7 @@ impl App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // 作者 B 站徽章（点击用系统默认浏览器打开主页）
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("哔哩哔哩 · 云樱梦海")
-                                        .size(12.0)
-                                        .strong()
-                                        .color(Color32::from_rgb(251, 114, 153)),
-                                ),
-                            )
-                            .clicked()
-                        {
+                        if bilibili_badge(ui).clicked() {
                             open_with_default(BILIBILI_URL);
                         }
                         ui.label(
@@ -540,6 +530,51 @@ fn install_style(ctx: &egui::Context) {
         FontId::new(14.0, egui::FontFamily::Proportional),
     );
     ctx.set_style(style);
+}
+
+/// B 站徽章：粉色圆角牌 + 手绘小电视图标 + 文字，悬停变亮，点击打开个人主页。
+fn bilibili_badge(ui: &mut egui::Ui) -> egui::Response {
+    const W: f32 = 132.0;
+    const H: f32 = 22.0;
+    const PINK: Color32 = Color32::from_rgb(251, 114, 153);
+    const PINK_HOVER: Color32 = Color32::from_rgb(255, 133, 170);
+
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(W, H), egui::Sense::click());
+    let bg = if resp.hovered() { PINK_HOVER } else { PINK };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(6), bg);
+
+    // 小电视图标：两根天线 + 白色机身 + 粉色眼睛
+    let icon = Rect::from_min_size(
+        rect.left_top() + Vec2::new(8.0, 7.0),
+        Vec2::new(12.0, 9.0),
+    );
+    p.line_segment(
+        [
+            icon.left_top(),
+            icon.left_top() + Vec2::new(-2.5, -3.0),
+        ],
+        Stroke::new(1.4_f32, Color32::WHITE),
+    );
+    p.line_segment(
+        [
+            icon.right_top(),
+            icon.right_top() + Vec2::new(2.5, -3.0),
+        ],
+        Stroke::new(1.4_f32, Color32::WHITE),
+    );
+    p.rect_filled(icon, CornerRadius::same(2), Color32::WHITE);
+    p.circle_filled(icon.center() - Vec2::new(2.3, 0.0), 1.1, bg);
+    p.circle_filled(icon.center() + Vec2::new(2.3, 0.0), 1.1, bg);
+
+    p.text(
+        rect.left_top() + Vec2::new(25.0, H / 2.0),
+        Align2::LEFT_CENTER,
+        "哔哩哔哩 · 云樱梦海",
+        FontId::proportional(11.0),
+        Color32::WHITE,
+    );
+    resp
 }
 
 /// 用系统默认程序打开图片。
