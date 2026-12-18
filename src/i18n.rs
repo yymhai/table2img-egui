@@ -36,7 +36,7 @@ impl Lang {
 
 const ZH: &[(&str, &str)] = &[
     ("app_title", "表格转图片工具"),
-    ("app_subtitle", "Rust + egui 跨平台原型 · xlsx → 高清 PNG"),
+    ("app_subtitle", "xlsx → 高清 PNG"),
     ("win_title", "表格转图片工具（egui 跨平台原型）"),
     ("btn_open", "打开图片"),
     ("btn_copy", "复制图片"),
@@ -63,11 +63,15 @@ const ZH: &[(&str, &str)] = &[
     ("footer_hint", "拖入 xlsx 即可转换 · 同目录生成同名 PNG"),
     ("meta_line", "{} x {} px（2x 高清） · MDW {} · 字体 {}"),
     ("startup_err", "窗口启动失败: {}"),
+    ("cap_min", "最小化"),
+    ("cap_max", "最大化"),
+    ("cap_restore", "向下还原"),
+    ("cap_close", "关闭"),
 ];
 
 const EN: &[(&str, &str)] = &[
     ("app_title", "Table to Image"),
-    ("app_subtitle", "Rust + egui cross-platform prototype · xlsx → high-res PNG"),
+    ("app_subtitle", "xlsx → high-res PNG"),
     ("win_title", "Table to Image (egui cross-platform prototype)"),
     ("btn_open", "Open image"),
     ("btn_copy", "Copy image"),
@@ -94,6 +98,10 @@ const EN: &[(&str, &str)] = &[
     ("footer_hint", "Drop an xlsx to convert · the PNG is saved next to it"),
     ("meta_line", "{} x {} px (2x high-res) · MDW {} · font {}"),
     ("startup_err", "Failed to start window: {}"),
+    ("cap_min", "Minimize"),
+    ("cap_max", "Maximize"),
+    ("cap_restore", "Restore"),
+    ("cap_close", "Close"),
 ];
 
 /// 取文案；键不存在时返回空串（不 panic，便于加语言时漏键仍能编译运行）。

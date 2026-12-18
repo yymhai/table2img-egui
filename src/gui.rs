@@ -1,10 +1,10 @@
-//! egui 窗口外壳：标题栏 / 工具条 / 状态区 / 等比自适应预览 / 缩放条。
+//! egui 窗口外壳（Win11 Fluent 风格）：自绘标题栏 / 命令栏 / 状态条 / 预览区 / 底栏。
 //!
-//! 预览默认「适应窗口」（按可用区域等比缩放，不裁切、不拉伸），
-//! 也可以固定缩放百分比并滚动查看。
+//! 视觉参考 designs/table2img-egui-fluent/index.html（Fluent 高保真稿）：
+//! 深色 Mica 主体、Acrylic 标题栏、系统蓝强调色、GitHub 同款 B 站徽章。
 //!
-//! 界面文案中英双语：标题栏右侧按钮切换，语言存 App::lang；
-//! 状态行与图片信息在绘制时按当前语言渲染，所以切换后立即生效。
+//! 窗口无系统边框（decorations=false），因此自带标题栏与三枚窗口按钮，
+//! 右下角另有拖拽把手用于调整窗口大小。
 
 use std::path::Path;
 
@@ -14,29 +14,36 @@ use egui::{
 };
 
 use crate::i18n::{fill, t, Lang};
+use crate::png_decode::decode_png;
 use crate::{image_to_rgba, render};
 
-const BG: Color32 = Color32::from_rgb(238, 241, 246);
-const CARD: Color32 = Color32::from_rgb(255, 255, 255);
-const BORDER: Color32 = Color32::from_rgb(216, 224, 236);
-const TEXT: Color32 = Color32::from_rgb(31, 45, 61);
-const MUTED: Color32 = Color32::from_rgb(107, 119, 133);
-const ACCENT: Color32 = Color32::from_rgb(47, 111, 237);
-const OK: Color32 = Color32::from_rgb(31, 157, 85);
-const ERR: Color32 = Color32::from_rgb(192, 57, 43);
+// ---- Fluent 令牌 ----
+const MICA: Color32 = Color32::from_rgb(30, 30, 30); // 主体底色
+const CARD: Color32 = Color32::from_rgb(43, 43, 43); // 浮层卡片
+const CARD_HI: Color32 = Color32::from_rgb(54, 54, 54);
+const FIELD: Color32 = Color32::from_rgb(22, 22, 22); // 输入框底色
+const STROKE: Color32 = Color32::from_rgb(58, 58, 58);
+const STROKE_HI: Color32 = Color32::from_rgb(76, 76, 76);
+const TEXT: Color32 = Color32::from_rgb(240, 240, 240);
+const TEXT_2: Color32 = Color32::from_rgb(172, 172, 172);
+const TEXT_3: Color32 = Color32::from_rgb(112, 112, 112);
+const ACCENT: Color32 = Color32::from_rgb(76, 194, 255); // 系统强调色（深色）
+const ACCENT_INK: Color32 = Color32::from_rgb(4, 32, 44);
+const OK: Color32 = Color32::from_rgb(79, 208, 122);
+const ERR: Color32 = Color32::from_rgb(255, 107, 107);
+const CLOSE_HOVER: Color32 = Color32::from_rgb(196, 43, 28);
 
-/// 作者 B 站主页（底栏徽章点击后用系统默认浏览器打开）。
-const BILIBILI_URL: &str = "https://space.bilibili.com/385101157";
+/// GitHub 同款 shields.io 徽章（2x PNG，运行时用内置解码器解开）。
+const BADGE_PNG: &[u8] = include_bytes!("../assets/bilibili-badge.png");
+const BADGE_URL: &str = "https://space.bilibili.com/385101157";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Zoom {
-    /// 适应窗口：按可用区域等比缩放
     Fit,
-    /// 固定缩放比例（可滚动查看）
     Fixed(f32),
 }
 
-/// 状态行内容：保存结构化数据，绘制时按当前语言渲染（切换语言立即生效）。
+/// 状态行内容：保存结构化数据，绘制时按当前语言渲染。
 enum Status {
     Hint,
     NeedFile,
@@ -71,6 +78,21 @@ impl Status {
             Status::OpenErr => t(lang, "status_open_err").to_string(),
         }
     }
+
+    fn is_err(&self) -> bool {
+        matches!(
+            self,
+            Status::NeedFile
+                | Status::PngErr(_)
+                | Status::WriteErr(_)
+                | Status::ConvertErr(_)
+                | Status::NoCopy
+                | Status::CopyErr(_)
+                | Status::ClipErr(_)
+                | Status::NoOpen
+                | Status::OpenErr
+        )
+    }
 }
 
 pub struct App {
@@ -79,13 +101,14 @@ pub struct App {
     status: Status,
     texture: Option<egui::TextureHandle>,
     rgba: Option<Vec<u8>>,
-    /// 图片信息：(宽, 高, MDW, 字体名)，绘制时按语言格式化。
     meta: Option<(String, String, String, String)>,
     img_w: u32,
     img_h: u32,
     zoom: Zoom,
     zoom_pct: f32,
     out_png: Option<String>,
+    badge: Option<egui::TextureHandle>,
+    badge_px: Vec2,
 }
 
 impl App {
@@ -104,6 +127,24 @@ impl App {
             .filter(|a| !a.starts_with("--"))
             .cloned()
             .unwrap_or_default();
+
+        let (badge, badge_px) = match decode_png(BADGE_PNG) {
+            Ok(img) => {
+                let ci = egui::ColorImage::from_rgba_unmultiplied(
+                    [img.w as usize, img.h as usize],
+                    &img.rgba,
+                );
+                let tex = cc.egui_ctx.load_texture(
+                    "bilibili-badge",
+                    ci,
+                    egui::TextureOptions::LINEAR,
+                );
+                // 2x 素材按逻辑尺寸 115x20 显示
+                (Some(tex), Vec2::new(img.w as f32 / 2.0, img.h as f32 / 2.0))
+            }
+            Err(_) => (None, Vec2::new(115.0, 20.0)),
+        };
+
         App {
             path,
             lang,
@@ -116,6 +157,8 @@ impl App {
             zoom: Zoom::Fit,
             zoom_pct: 1.0,
             out_png: None,
+            badge,
+            badge_px,
         }
     }
 
@@ -180,17 +223,11 @@ impl App {
                     bytes: std::borrow::Cow::Owned(bytes),
                 };
                 match cb.set_image(data) {
-                    Ok(()) => {
-                        self.status = Status::Copied;
-                    }
-                    Err(e) => {
-                        self.status = Status::CopyErr(e.to_string());
-                    }
+                    Ok(()) => self.status = Status::Copied,
+                    Err(e) => self.status = Status::CopyErr(e.to_string()),
                 }
             }
-            Err(e) => {
-                self.status = Status::ClipErr(e.to_string());
-            }
+            Err(e) => self.status = Status::ClipErr(e.to_string()),
         }
     }
 
@@ -199,108 +236,209 @@ impl App {
             self.status = Status::NoOpen;
             return;
         };
-        let ok = open_with_default(&p);
-        if !ok {
+        if !open_with_default(&p) {
             self.status = Status::OpenErr;
         }
     }
 
-    fn header(&mut self, ctx: &egui::Context) {
+    /// 自绘标题栏（Acrylic）：左侧标题区可拖动移动窗口，右侧三枚窗口按钮。
+    fn titlebar(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
-        egui::TopBottomPanel::top("header")
-            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(18, 14)))
+        egui::TopBottomPanel::top("titlebar")
+            .exact_height(48.0)
+            .frame(Frame::new().fill(MICA).inner_margin(Margin::symmetric(10, 0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(t(lang, "app_title")).size(20.0).strong().color(TEXT));
-                    ui.label(
-                        RichText::new(t(lang, "app_subtitle"))
-                            .size(12.0)
-                            .color(MUTED),
+                    // 标题区（可拖动）
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::new(330.0, 48.0), egui::Sense::click_and_drag());
+                    if resp.dragged() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    let p = ui.painter();
+                    p.rect_filled(
+                        Rect::from_min_size(rect.left_top() + Vec2::new(4.0, 13.0), Vec2::new(22.0, 22.0)),
+                        CornerRadius::same(5),
+                        ACCENT,
                     );
+                    p.text(
+                        rect.left_top() + Vec2::new(15.0, 24.0),
+                        Align2::CENTER_CENTER,
+                        "T2I",
+                        FontId::proportional(10.0),
+                        ACCENT_INK,
+                    );
+                    p.text(
+                        rect.left_top() + Vec2::new(34.0, 24.0),
+                        Align2::LEFT_CENTER,
+                        t(lang, "app_title"),
+                        FontId::proportional(13.5),
+                        TEXT,
+                    );
+                    let title_fid = FontId::proportional(13.5);
+                    let title_w: f32 = ctx
+                        .fonts(|f| t(lang, "app_title").chars().map(|c| f.glyph_width(&title_fid, c)).sum());
+                    p.text(
+                        rect.left_top() + Vec2::new(42.0 + title_w, 24.0),
+                        Align2::LEFT_CENTER,
+                        t(lang, "app_subtitle"),
+                        FontId::proportional(12.0),
+                        TEXT_3,
+                    );
+
+                    // 窗口按钮
+                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(lang.switch_label()).clicked() {
-                            self.lang = lang.toggle();
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
-                                t(self.lang, "win_title").to_string(),
-                            ));
+                        let close = caption_button(ui, "\u{2715}", t(lang, "cap_close"), CLOSE_HOVER);
+                        if close {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        if ui.button(t(self.lang, "btn_open")).clicked() {
-                            self.open_image();
+                        let max = caption_button(ui, "\u{25A1}", if maximized { t(lang, "cap_restore") } else { t(lang, "cap_max") }, CARD_HI);
+                        if max {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                         }
-                        if ui.button(t(self.lang, "btn_copy")).clicked() {
-                            self.copy_image();
+                        if caption_button(ui, "\u{2013}", t(lang, "cap_min"), CARD_HI) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
                     });
                 });
-                ui.add_space(8.0);
-                // 工具条（卡片）
+            });
+    }
+
+    /// 命令栏卡片：路径框 + 转换 + 复制/打开 + 语言切换。
+    fn commandbar(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        egui::TopBottomPanel::top("cmdbar")
+            .frame(Frame::new().fill(MICA).inner_margin(Margin::symmetric(14, 0)))
+            .show(ctx, |ui| {
                 Frame::new()
                     .fill(CARD)
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(14, 10))
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .corner_radius(CornerRadius::same(8))
+                    .stroke(Stroke::new(1.0_f32, STROKE))
+                    .inner_margin(Margin::symmetric(12, 10))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let mut text = self.path.clone();
-                            let btn_w = 64.0_f32;
-                            let field_w = (ui.available_width() - btn_w - ui.spacing().item_spacing.x)
-                                .max(160.0);
-                            let resp = ui.add(
-                                egui::TextEdit::singleline(&mut text)
-                                    .desired_width(field_w)
-                                    .hint_text(t(self.lang, "hint_path")),
-                            );
-                            if resp.changed() {
-                                self.path = text.clone();
-                            }
+                            // 路径输入框
+                            // 右侧固定区：转换(72) + 复制(84) + 打开(84) + 语言切换(~80) + 间距
+                            let field_w = (ui.available_width() - 390.0).max(160.0);
+                            Frame::new()
+                                .fill(FIELD)
+                                .corner_radius(CornerRadius::same(6))
+                                .stroke(Stroke::new(1.0_f32, STROKE_HI))
+                                .inner_margin(Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    let mut text = self.path.clone();
+                                    let resp = ui.add(
+                                        egui::TextEdit::singleline(&mut text)
+                                            .frame(false)
+                                            .desired_width(field_w)
+                                            .hint_text(t(lang, "hint_path")),
+                                    );
+                                    if resp.changed() {
+                                        self.path = text.clone();
+                                    }
+                                });
+
+                            // 主按钮
                             if ui
                                 .add_sized(
-                                    [btn_w, 26.0],
-                                    egui::Button::new(t(self.lang, "btn_convert")),
+                                    [72.0, 32.0],
+                                    egui::Button::new(
+                                        RichText::new(t(lang, "btn_convert")).color(ACCENT_INK),
+                                    )
+                                    .fill(ACCENT)
+                                    .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
                                 )
                                 .clicked()
                             {
                                 let p = self.path.clone();
                                 self.convert(ctx, &p);
                             }
+
+                            if ui
+                                .add_sized(
+                                    [84.0, 32.0],
+                                    egui::Button::new(RichText::new(t(lang, "btn_copy")).color(TEXT_2))
+                                        .fill(Color32::TRANSPARENT)
+                                        .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
+                                )
+                                .clicked()
+                            {
+                                self.copy_image();
+                            }
+                            if ui
+                                .add_sized(
+                                    [84.0, 32.0],
+                                    egui::Button::new(RichText::new(t(lang, "btn_open")).color(TEXT_2))
+                                        .fill(Color32::TRANSPARENT)
+                                        .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
+                                )
+                                .clicked()
+                            {
+                                self.open_image();
+                            }
+
+                            // 语言切换
+                            Frame::new()
+                                .fill(FIELD)
+                                .corner_radius(CornerRadius::same(6))
+                                .stroke(Stroke::new(1.0_f32, STROKE))
+                                .inner_margin(Margin::symmetric(3, 3))
+                                .show(ui, |ui| {
+                                    for (label, v) in [("中", Lang::Zh), ("EN", Lang::En)] {
+                                        let on = self.lang == v;
+                                        let color = if on { TEXT } else { TEXT_3 };
+                                        if ui
+                                            .add_sized(
+                                                [34.0, 24.0],
+                                                egui::Button::new(
+                                                    RichText::new(label).color(color).size(12.0),
+                                                )
+                                                .fill(if on { CARD_HI } else { Color32::TRANSPARENT })
+                                                .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.lang = v;
+                                            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                                                t(v, "win_title").to_string(),
+                                            ));
+                                        }
+                                    }
+                                });
                         });
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            let err = matches!(
-                                self.status,
-                                Status::NeedFile
-                                    | Status::PngErr(_)
-                                    | Status::WriteErr(_)
-                                    | Status::ConvertErr(_)
-                                    | Status::NoCopy
-                                    | Status::CopyErr(_)
-                                    | Status::ClipErr(_)
-                                    | Status::NoOpen
-                                    | Status::OpenErr
-                            );
-                            let dot = if err { ERR } else { OK };
-                            ui.label(RichText::new("●").size(11.0).color(dot));
-                            ui.label(RichText::new(self.status.text(self.lang)).color(TEXT));
-                        });
-                        if let Some((w, h, mdw, font)) = &self.meta {
-                            ui.label(
-                                RichText::new(fill(
-                                    self.lang,
-                                    "meta_line",
-                                    &[w, h, mdw, font],
-                                ))
-                                .size(12.0)
-                                .color(MUTED),
-                            );
-                        }
                     });
+            });
+    }
+
+    /// 状态条：绿/红点 + 状态文案 + 右侧元信息胶囊。
+    fn statusbar(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        egui::TopBottomPanel::top("statusbar")
+            .exact_height(30.0)
+            .frame(Frame::new().fill(MICA).inner_margin(Margin::symmetric(16, 4)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let dot = if self.status.is_err() { ERR } else { OK };
+                    ui.label(RichText::new("\u{25CF}").size(9.0).color(dot));
+                    ui.label(RichText::new(self.status.text(lang)).color(TEXT_2).size(12.5));
+                    if let Some((w, h, mdw, font)) = &self.meta {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(fill(lang, "meta_line", &[w, h, mdw, font]))
+                                    .color(TEXT_3)
+                                    .size(11.5),
+                            );
+                        });
+                    }
+                });
             });
     }
 
     fn preview(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG))
+            .frame(Frame::new().fill(MICA).inner_margin(Margin::symmetric(14, 0)))
             .show(ctx, |ui| {
                 let area = ui.available_rect_before_wrap();
                 let (iw, ih) = (self.img_w, self.img_h);
@@ -361,17 +499,48 @@ impl App {
                         ACCENT,
                     );
                 }
+
+                // 右下角拖拽把手（无系统边框时用它调窗口大小）
+                let size = ctx.input(|i| {
+                    i.viewport()
+                        .inner_rect
+                        .map(|r| r.size())
+                        .unwrap_or(Vec2::new(1080.0, 780.0))
+                });
+                let grip = Rect::from_min_size(
+                    area.right_bottom() - Vec2::new(20.0, 20.0),
+                    Vec2::new(20.0, 20.0),
+                );
+                let resp = ui.allocate_rect(grip, egui::Sense::drag());
+                let p = ui.painter();
+                for k in 0..3 {
+                    let o = k as f32 * 4.0;
+                    p.line_segment(
+                        [
+                            grip.right_bottom() - Vec2::new(4.0 + o, 2.0),
+                            grip.right_bottom() - Vec2::new(2.0, 4.0 + o),
+                        ],
+                        Stroke::new(1.0_f32, TEXT_3),
+                    );
+                }
+                if resp.dragged() {
+                    let d = resp.drag_delta();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
+                        (size.x + d.x).max(560.0),
+                        (size.y + d.y).max(420.0),
+                    )));
+                }
             });
     }
 
-    /// 画预览卡片（阴影 + 白底 + 图像 + 边框）。
     fn paint_preview(&self, ui: &egui::Ui, rect: Rect) {
+        // 阴影
         ui.painter().rect_filled(
-            rect.translate(Vec2::new(0.0, 4.0)),
+            rect.translate(Vec2::new(0.0, 6.0)),
             CornerRadius::same(8),
-            Color32::from_rgba_unmultiplied(0, 0, 0, 26),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 70),
         );
-        ui.painter().rect_filled(rect, CornerRadius::same(8), CARD);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), Color32::WHITE);
         match &self.texture {
             Some(tex) => {
                 let sized = egui::load::SizedTexture::new(
@@ -381,8 +550,8 @@ impl App {
                 egui::Image::new(sized).paint_at(ui, rect);
                 ui.painter().rect_stroke(
                     rect,
-                    CornerRadius::same(8),
-                    Stroke::new(1.0_f32, BORDER),
+                    CornerRadius::same(6),
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 40)),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -392,57 +561,92 @@ impl App {
                     Align2::CENTER_CENTER,
                     t(self.lang, "empty_hint"),
                     FontId::proportional(15.0),
-                    MUTED,
+                    TEXT_3,
                 );
             }
         }
     }
 
+    /// 底栏：缩放控制 + 右侧 B 站徽章。
     fn footer(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
         egui::TopBottomPanel::bottom("footer")
-            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(18, 10)))
+            .exact_height(46.0)
+            .frame(Frame::new().fill(MICA).inner_margin(Margin::symmetric(14, 0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    Frame::new()
+                        .fill(FIELD)
+                        .corner_radius(CornerRadius::same(6))
+                        .stroke(Stroke::new(1.0_f32, STROKE))
+                        .inner_margin(Margin::symmetric(3, 3))
+                        .show(ui, |ui| {
+                            for (label, zoom) in [
+                                (t(lang, "zoom_fit"), Zoom::Fit),
+                                (t(lang, "zoom_original"), Zoom::Fixed(1.0)),
+                            ] {
+                                let on = match (self.zoom, zoom) {
+                                    (Zoom::Fit, Zoom::Fit) => true,
+                                    (Zoom::Fixed(a), Zoom::Fixed(b)) => (a - b).abs() < 0.001,
+                                    _ => false,
+                                };
+                                let color = if on { TEXT } else { TEXT_3 };
+                                let btn = egui::Button::new(
+                                    RichText::new(label).color(color).size(12.0),
+                                )
+                                .fill(if on { CARD_HI } else { Color32::TRANSPARENT })
+                                .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT));
+                                if ui.add_sized([76.0, 26.0], btn).clicked() {
+                                    self.zoom = zoom;
+                                }
+                            }
+                        });
                     if ui
-                        .selectable_label(self.zoom == Zoom::Fit, t(lang, "zoom_fit"))
-                        .clicked()
-                    {
-                        self.zoom = Zoom::Fit;
-                    }
-                    if ui
-                        .selectable_label(
-                            matches!(self.zoom, Zoom::Fixed(z) if (z - 1.0).abs() < 0.001),
-                            t(lang, "zoom_original"),
+                        .add_sized(
+                            [26.0, 26.0],
+                            egui::Button::new(RichText::new("\u{2212}").color(TEXT_2))
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
                         )
                         .clicked()
                     {
-                        self.zoom = Zoom::Fixed(1.0);
-                    }
-                    if ui.button("－").clicked() {
                         let cur = self.zoom_pct;
                         self.zoom = Zoom::Fixed((cur - 0.1).max(0.05));
                     }
-                    if ui.button("＋").clicked() {
+                    if ui
+                        .add_sized(
+                            [26.0, 26.0],
+                            egui::Button::new(RichText::new("+").color(TEXT_2))
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
+                        )
+                        .clicked()
+                    {
                         let cur = self.zoom_pct;
                         self.zoom = Zoom::Fixed((cur + 0.1).min(8.0));
                     }
                     ui.label(
-                        RichText::new(fill(
-                            lang,
-                            "zoom_label",
-                            &[&format!("{:.0}", self.zoom_pct * 100.0)],
-                        ))
+                        RichText::new(fill(lang, "zoom_label", &[&format!("{:.0}", self.zoom_pct * 100.0)]))
                             .size(12.0)
-                            .color(MUTED),
+                            .color(TEXT_3),
                     );
+
+                    // B 站徽章（GitHub 同款 shields.io 图）
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // 作者 B 站徽章（点击用系统默认浏览器打开主页）
-                        if bilibili_badge(ui).clicked() {
-                            open_with_default(BILIBILI_URL);
+                        if let Some(tex) = &self.badge {
+                            let sized = egui::load::SizedTexture::new(tex.id(), self.badge_px);
+                            let resp = ui.add(
+                                egui::Image::new(sized).sense(egui::Sense::click()),
+                            );
+                            if resp.clicked() {
+                                open_with_default(BADGE_URL);
+                            }
+                            if resp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
                         }
                         ui.label(
-                            RichText::new(t(lang, "footer_hint")).size(12.0).color(MUTED),
+                            RichText::new(t(lang, "footer_hint")).size(12.0).color(TEXT_3),
                         );
                     });
                 });
@@ -461,19 +665,40 @@ impl eframe::App for App {
                 self.convert(ctx, &p);
             }
         }
-        self.header(ctx);
+        self.titlebar(ctx);
+        self.commandbar(ctx);
+        self.statusbar(ctx);
         // 先建底栏再画中央面板：egui 按面板创建顺序布局，否则中央区会被底栏压住
         self.footer(ctx);
         self.preview(ctx);
     }
 }
 
-/// 界面中文字体：egui 自带字体没有 CJK，挂一个系统 CJK 字体。
+/// 标题栏上的小窗口按钮。
+fn caption_button(ui: &mut egui::Ui, glyph: &str, tip: &str, hover: Color32) -> bool {
+    let btn = egui::Button::new(RichText::new(glyph).color(TEXT_2).size(12.0))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT))
+        .min_size(Vec2::new(30.0, 30.0));
+    let resp = ui.add(btn);
+    if resp.hovered() {
+        let rect = resp.rect;
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), hover);
+    }
+    let clicked = resp.clicked();
+    resp.on_hover_text(tip);
+    clicked
+}
+
+/// 界面字体：Segoe UI（拉丁）+ 微软雅黑（中文）。
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     for (name, path) in [
-        ("cjk", "C:/Windows/Fonts/simhei.ttf"),
-        ("cjk2", "C:/Windows/Fonts/msyh.ttc"),
+        ("segoe", "C:/Windows/Fonts/segoeui.ttf"),
+        ("seguisb", "C:/Windows/Fonts/seguisb.ttf"),
+        ("cjk", "C:/Windows/Fonts/msyh.ttc"),
+        ("cjk2", "C:/Windows/Fonts/simhei.ttf"),
     ] {
         if let Ok(data) = std::fs::read(path) {
             fonts.font_data.insert(
@@ -493,29 +718,31 @@ fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-/// 整体视觉：浅色卡片风。
+/// 整体视觉：Fluent 深色。
 fn install_style(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
-    style.visuals.panel_fill = BG;
-    style.visuals.window_fill = BG;
-    style.visuals.window_stroke = Stroke::new(1.0, BORDER);
+    style.visuals.panel_fill = MICA;
+    style.visuals.window_fill = MICA;
+    style.visuals.window_stroke = Stroke::new(1.0_f32, STROKE);
     style.visuals.widgets.noninteractive.bg_fill = CARD;
     style.visuals.widgets.noninteractive.weak_bg_fill = CARD;
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, STROKE);
     style.visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
     style.visuals.widgets.inactive.bg_fill = CARD;
     style.visuals.widgets.inactive.weak_bg_fill = CARD;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, STROKE);
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(240, 245, 255);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(240, 245, 255);
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.hovered.bg_fill = CARD_HI;
+    style.visuals.widgets.hovered.weak_bg_fill = CARD_HI;
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, STROKE_HI);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(226, 236, 255);
-    style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(226, 236, 255);
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.active.bg_fill = CARD_HI;
+    style.visuals.widgets.active.weak_bg_fill = CARD_HI;
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(6);
-    style.spacing.item_spacing = Vec2::new(10.0, 8.0);
+    style.visuals.selection.bg_fill = ACCENT;
+    style.visuals.hyperlink_color = ACCENT;
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(12.0, 6.0);
     style.text_styles.insert(
         egui::TextStyle::Heading,
@@ -523,103 +750,20 @@ fn install_style(ctx: &egui::Context) {
     );
     style.text_styles.insert(
         egui::TextStyle::Body,
-        FontId::new(14.0, egui::FontFamily::Proportional),
+        FontId::new(13.5, egui::FontFamily::Proportional),
     );
     style.text_styles.insert(
         egui::TextStyle::Button,
-        FontId::new(14.0, egui::FontFamily::Proportional),
+        FontId::new(13.0, egui::FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        FontId::new(12.0, egui::FontFamily::Proportional),
     );
     ctx.set_style(style);
 }
 
-/// B 站徽章（对齐 shields.io 样式）：左段深灰 = 白色小电视图标 + "Bilibili"，
-/// 右段粉色 = "云樱梦海"；悬停变亮，点击打开个人主页。
-fn bilibili_badge(ui: &mut egui::Ui) -> egui::Response {
-    const H: f32 = 24.0;
-    const W_LEFT: f32 = 88.0;
-    const W_RIGHT: f32 = 64.0;
-    const W: f32 = W_LEFT + W_RIGHT;
-    const DARK: Color32 = Color32::from_rgb(60, 60, 60);
-    const DARK_HOVER: Color32 = Color32::from_rgb(76, 76, 76);
-    const PINK: Color32 = Color32::from_rgb(251, 114, 153);
-    const PINK_HOVER: Color32 = Color32::from_rgb(255, 133, 170);
-
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(W, H), egui::Sense::click());
-    let (dark, pink) = if resp.hovered() {
-        (DARK_HOVER, PINK_HOVER)
-    } else {
-        (DARK, PINK)
-    };
-    let p = ui.painter();
-    let r = H / 2.0;
-    const RR: u8 = 12; // CornerRadius 用 u8（H/2 = 12px）
-
-    // 左段（深灰）：整段圆角，再用方块把右端补成直角
-    let left = Rect::from_min_size(rect.left_top(), Vec2::new(W_LEFT, H));
-    p.rect_filled(left, CornerRadius::same(RR), dark);
-    p.rect_filled(
-        Rect::from_min_size(
-            left.right_top() - Vec2::new(r, 0.0),
-            Vec2::new(r, H),
-        ),
-        CornerRadius::ZERO,
-        dark,
-    );
-
-    // 右段（粉色）：整段圆角，再用方块把左端补成直角
-    let right = Rect::from_min_size(
-        rect.left_top() + Vec2::new(W_LEFT, 0.0),
-        Vec2::new(W_RIGHT, H),
-    );
-    p.rect_filled(right, CornerRadius::same(RR), pink);
-    p.rect_filled(
-        Rect::from_min_size(right.left_top(), Vec2::new(r, H)),
-        CornerRadius::ZERO,
-        pink,
-    );
-
-    // 白色小电视图标：天线 + 机身轮廓 + 两只眼睛
-    let icon = Rect::from_min_size(
-        rect.left_top() + Vec2::new(9.0, 8.0),
-        Vec2::new(14.0, 11.0),
-    );
-    p.line_segment(
-        [icon.left_top(), icon.left_top() + Vec2::new(-2.5, -3.5)],
-        Stroke::new(1.5_f32, Color32::WHITE),
-    );
-    p.line_segment(
-        [icon.right_top(), icon.right_top() + Vec2::new(2.5, -3.5)],
-        Stroke::new(1.5_f32, Color32::WHITE),
-    );
-    p.rect_stroke(
-        icon,
-        CornerRadius::same(2),
-        Stroke::new(1.6_f32, Color32::WHITE),
-        egui::StrokeKind::Middle,
-    );
-    p.circle_filled(icon.center() - Vec2::new(2.6, 0.0), 1.15, Color32::WHITE);
-    p.circle_filled(icon.center() + Vec2::new(2.6, 0.0), 1.15, Color32::WHITE);
-
-    // 左段文字
-    p.text(
-        rect.left_top() + Vec2::new(29.0, H / 2.0),
-        Align2::LEFT_CENTER,
-        "Bilibili",
-        FontId::proportional(12.0),
-        Color32::WHITE,
-    );
-    // 右段文字
-    p.text(
-        rect.left_top() + Vec2::new(W_LEFT + 8.0, H / 2.0),
-        Align2::LEFT_CENTER,
-        "云樱梦海",
-        FontId::proportional(12.0),
-        Color32::WHITE,
-    );
-    resp
-}
-
-/// 用系统默认程序打开图片。
+/// 用系统默认程序打开文件或链接。
 fn open_with_default(path: &str) -> bool {
     #[cfg(windows)]
     {
@@ -642,6 +786,7 @@ fn open_with_default(path: &str) -> bool {
 pub fn run() {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
+            .with_decorations(false)
             .with_inner_size([1080.0, 780.0])
             .with_min_inner_size([560.0, 420.0])
             .with_title("Table to Image (egui cross-platform prototype)"),

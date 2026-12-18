@@ -16,6 +16,7 @@
 mod gui;
 mod i18n;
 mod png;
+mod png_decode;
 mod xlsx;
 
 use std::borrow::Cow;

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>table2img · Win11 Fluent 窗口改版稿</title>
+<style>
+  :root {
+    --accent: #4cc2ff;
+    --accent-strong: #0099ff;
+    --acrylic: rgba(44, 44, 44, 0.72);
+    --mica: rgba(30, 30, 30, 0.92);
+    --card: rgba(255, 255, 255, 0.055);
+    --card-hi: rgba(255, 255, 255, 0.09);
+    --stroke: rgba(255, 255, 255, 0.09);
+    --stroke-strong: rgba(255, 255, 255, 0.16);
+    --text: rgba(255, 255, 255, 0.94);
+    --text-2: rgba(255, 255, 255, 0.66);
+    --text-3: rgba(255, 255, 255, 0.42);
+    --radius-win: 10px;
+    --radius-card: 8px;
+    --radius-ctl: 6px;
+    --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--font);
+    background: #0d1117;
+    color: var(--text);
+    min-height: 100vh;
+    padding: 32px 28px 56px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1320px; margin: 0 auto; }
+  .desk {
+    position: relative;
+    border-radius: 18px;
+    overflow: hidden;
+    background:
+      radial-gradient(120% 90% at 12% 8%, #1b3a63 0%, rgba(27,58,99,0) 60%),
+      radial-gradient(90% 80% at 88% 18%, #6b2b52 0%, rgba(107,43,82,0) 58%),
+      radial-gradient(120% 110% at 70% 96%, #10333a 0%, rgba(16,51,58,0) 62%),
+      linear-gradient(160deg, #0f1a2b 0%, #0b0f17 60%, #0a0d13 100%);
+    padding: 26px;
+    box-shadow: 0 40px 90px rgba(0,0,0,0.55);
+  }
+  .desk::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: radial-gradient(60% 40% at 30% 20%, rgba(120,190,255,0.10), transparent 70%);
+    pointer-events: none;
+  }
+  /* ---------- app window ---------- */
+  .window {
+    position: relative;
+    width: 1080px;
+    max-width: 100%;
+    margin: 0 auto;
+    background: var(--mica);
+    border: 1px solid var(--stroke-strong);
+    border-radius: var(--radius-win);
+    overflow: hidden;
+    box-shadow: 0 28px 60px rgba(0,0,0,0.5), 0 2px 0 rgba(255,255,255,0.05) inset;
+    backdrop-filter: blur(30px) saturate(140%);
+  }
+  .titlebar {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    padding: 0 6px 0 14px;
+    background: var(--acrylic);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    backdrop-filter: blur(40px) saturate(150%);
+  }
+  .app-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .app-tile {
+    width: 22px; height: 22px; border-radius: 5px;
+    background: linear-gradient(145deg, var(--accent) 0%, var(--accent-strong) 100%);
+    display: grid; place-items: center;
+    font-size: 10px; font-weight: 700; color: #04202c; letter-spacing: -0.3px;
+  }
+  .app-name { font-size: 13px; font-weight: 600; letter-spacing: 0.1px; }
+  .app-sub { font-size: 12px; color: var(--text-3); margin-left: 2px; }
+  .caption { margin-left: auto; display: flex; }
+  .cap-btn {
+    width: 46px; height: 32px;
+    display: grid; place-items: center;
+    color: var(--text-2); font-size: 11px;
+    border-radius: 4px; cursor: default;
+    user-select: none;
+  }
+  .cap-btn:hover { background: rgba(255,255,255,0.07); color: var(--text); }
+  .cap-btn.close:hover { background: #c42b1c; color: #fff; }
+  .body { display: flex; flex-direction: column; height: 660px; }
+  /* ---------- command bar ---------- */
+  .commandbar {
+    margin: 14px 14px 0;
+    padding: 10px 12px;
+    background: var(--card);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-card);
+    backdrop-filter: blur(30px) saturate(140%);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .field {
+    flex: 1; min-width: 0; height: 32px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 10px;
+    background: rgba(0,0,0,0.26);
+    border: 1px solid var(--stroke);
+    border-bottom-color: rgba(255,255,255,0.18);
+    border-radius: var(--radius-ctl);
+  }
+  .field:focus-within { border-bottom: 2px solid var(--accent); background: rgba(0,0,0,0.34); }
+  .field .glyph { color: var(--text-3); font-size: 12px; }
+  .field input {
+    flex: 1; min-width: 0;
+    background: transparent; border: 0; outline: none;
+    color: var(--text); font-family: var(--font); font-size: 13px;
+  }
+  .field input::placeholder { color: var(--text-3); }
+  .btn {
+    height: 32px; padding: 0 14px;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--font); font-size: 13px; font-weight: 600;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--stroke-strong);
+    border-radius: var(--radius-ctl);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--card-hi); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary {
+    background: var(--accent); color: #04202c;
+    border-color: transparent;
+    box-shadow: 0 2px 10px rgba(76,194,255,0.28);
+  }
+  .btn.primary:hover { background: #6fd0ff; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); padding: 0 8px; }
+  .btn.ghost:hover { background: var(--card); color: var(--text); }
+  .seg {
+    display: inline-flex; height: 28px; padding: 2px;
+    background: rgba(0,0,0,0.26);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-ctl);
+  }
+  .seg button {
+    min-width: 34px; padding: 0 8px;
+    font-family: var(--font); font-size: 12px; font-weight: 600;
+    color: var(--text-2); background: transparent; border: 0; border-radius: 4px; cursor: pointer;
+  }
+  .seg button.on { background: var(--card-hi); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+  /* ---------- status strip ---------- */
+  .statusstrip {
+    margin: 10px 14px 0;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12.5px; color: var(--text-2);
+    min-height: 22px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #4fd07a; box-shadow: 0 0 0 3px rgba(79,208,122,0.16); }
+  .dot.err { background: #ff6b6b; box-shadow: 0 0 0 3px rgba(255,107,107,0.16); }
+  .pill {
+    margin-left: auto;
+    padding: 3px 10px;
+    background: var(--card); border: 1px solid var(--stroke);
+    border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  /* ---------- stage ---------- */
+  .stage {
+    flex: 1; min-height: 0;
+    margin: 10px 14px 0;
+    padding: 18px;
+    background: rgba(255,255,255,0.028);
+    border: 1px solid rgba(255,255,255,0.055);
+    border-radius: var(--radius-card);
+    display: grid; place-items: center;
+    overflow: hidden;
+  }
+  .sheet {
+    background: #fff;
+    border-radius: 6px;
+    padding: 0;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.42), 0 1px 2px rgba(0,0,0,0.3);
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .sheet img { display: block; width: 940px; max-width: 100%; }
+  /* ---------- app footer ---------- */
+  .appfoot {
+    height: 46px;
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 14px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.022);
+    margin-top: 10px;
+  }
+  .zoomlabel { font-size: 12px; color: var(--text-3); margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .badge { margin-left: auto; height: 22px; display: block; }
+  .badge img { height: 22px; width: auto; display: block; }
+  /* ---------- notes ---------- */
+  .notes {
+    margin-top: 26px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .note {
+    background: #11161f;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .note h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.3px; color: var(--text); }
+  .note p, .note li { margin: 0 0 6px; font-size: 12.5px; line-height: 1.62; color: var(--text-2); }
+  .note ul { margin: 0; padding-left: 16px; }
+  .swatch { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12.5px; color: var(--text-2); }
+  .chip { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.18); }
+  code {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 11.5px;
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px; border-radius: 4px; color: #b9e6ff;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="desk">
+    <div class="window" id="win">
+      <header class="titlebar">
+        <div class="app-id">
+          <div class="app-tile">T2I</div>
+          <div class="app-name" data-zh="表格转图片工具" data-en="Table to Image">表格转图片工具</div>
+          <div class="app-sub" data-zh="xlsx → 高清 PNG" data-en="xlsx → high-res PNG">xlsx → 高清 PNG</div>
+        </div>
+        <div class="caption">
+          <div class="cap-btn">&#8211;</div>
+          <div class="cap-btn">&#9633;</div>
+          <div class="cap-btn close">&#10005;</div>
+        </div>
+      </header>
+      <div class="body">
+        <section class="commandbar">
+          <div class="field">
+            <span class="glyph">&#9679;</span>
+            <input id="path" value="C:\Users\admin\AppData\Local\Temp\t2i_badge\demo.xlsx" spellcheck="false">
+          </div>
+          <button class="btn primary" id="convert" data-zh="转换" data-en="Convert">转换</button>
+          <button class="btn ghost" data-zh="复制图片" data-en="Copy image">复制图片</button>
+          <button class="btn ghost" data-zh="打开图片" data-en="Open image">打开图片</button>
+          <div class="seg" id="lang">
+            <button class="on" data-v="zh">中</button>
+            <button data-v="en">EN</button>
+          </div>
+        </section>
+        <section class="statusstrip">
+          <span class="dot" id="dot"></span>
+          <span id="status" data-zh="已生成 demo.png" data-en="Generated demo.png">已生成 demo.png</span>
+          <span class="pill" id="meta">1324 × 428 px · MDW 9 · Microsoft YaHei</span>
+        </section>
+        <section class="stage">
+          <div class="sheet"><img src="assets/demo-table.png" alt="渲染出的表格预览"></div>
+        </section>
+        <footer class="appfoot">
+          <div class="seg" id="zoommode">
+            <button class="on" data-zh="适应窗口" data-en="Fit">适应窗口</button>
+            <button data-zh="原始大小" data-en="1:1">原始大小</button>
+          </div>
+          <button class="btn ghost" id="zout">&#8722;</button>
+          <button class="btn ghost" id="zin">&#43;</button>
+          <span class="zoomlabel" id="zoomval">77%</span>
+          <span class="badge"><img src="assets/bilibili-badge.png" alt="Bilibili 云樱梦海"></span>
+        </footer>
+      </div>
+    </div>
+  </div>
+  <section class="notes">
+    <div class="note">
+      <h3>背景与假设 / Context</h3>
+      <ul>
+        <li>现状：浅色卡片风 egui 窗口，功能齐全但视觉偏「网页表单」。</li>
+        <li>目标：Win11 Fluent（亚克力 + 系统强调色），让人一眼看出是 Windows 11 桌面应用。</li>
+        <li>假定：保持深色主题（Fluent 深色最能体现 Mica/Acrylic）；品牌粉只留给 B 站徽章，不与强调色混用。</li>
+        <li>假定：不动渲染管线与 CLI，只改外壳与视觉；窗口内容仍是「命令栏 / 状态 / 预览 / 底栏」四段式。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>设计决策 / Decisions</h3>
+      <ul>
+        <li><b>自绘标题栏</b>：去掉系统边框，用 egui 画标题栏 + 最小化/最大化/关闭三键（<code>ViewportCommand</code>）。</li>
+        <li><b>三层材质</b>：标题栏 Acrylic（半透明 + 模糊）、主体 Mica（深色不透明）、浮层卡片轻玻璃。</li>
+        <li><b>强调色</b>：跟随系统 accent（深色下取 <code>#4CC2FF</code>），只用于「转换」按钮与焦点下划线。</li>
+        <li><b>徽章</b>：直接嵌 GitHub 同款 shields.io 图（2x PNG），不再手绘，保证与 README 完全一致。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>落地到 egui 的映射 / Tokens</h3>
+      <div class="swatch"><span class="chip" style="background:#4cc2ff"></span>accent #4CC2FF → 主按钮 / 焦点</div>
+      <div class="swatch"><span class="chip" style="background:rgba(255,255,255,.09)"></span>card fill 6% 白 + 1px 描边 9%</div>
+      <div class="swatch"><span class="chip" style="background:rgba(255,255,255,.09);border-radius:8px"></span>radius：窗口 10 / 卡片 8 / 控件 6</div>
+      <div class="swatch"><span class="chip" style="background:#0d1117"></span>text 94% / 66% / 42% 三级</div>
+      <p style="margin-top:8px;">egui 侧：<code>Frame::new().fill().corner_radius().stroke()</code> 画卡片；<code>CornerRadius::same(8)</code>；阴影用 painter <code>rect_filled</code> 偏移 4px + 26 alpha；标题栏三键用 <code>ViewportCommand::Minimized/Maximized/Close</code>。</p>
+    </div>
+  </section>
+</div>
+<script>
+  var i18n = {
+    zh: { converting: "正在转换 ...", done: "已生成 demo.png" },
+    en: { converting: "Converting ...", done: "Generated demo.png" }
+  };
+  var lang = "zh";
+  var zoom = 77;
+  function applyLang(v) {
+    lang = v;
+    document.querySelectorAll("[data-zh]").forEach(function (el) {
+      el.textContent = el.getAttribute(v === "zh" ? "data-zh" : "data-en");
+    });
+    document.querySelectorAll("#lang button").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-v") === v);
+    });
+  }
+  document.querySelectorAll("#lang button").forEach(function (b) {
+    b.addEventListener("click", function () { applyLang(b.getAttribute("data-v")); });
+  });
+  document.getElementById("convert").addEventListener("click", function () {
+    var btn = this; var status = document.getElementById("status"); var dot = document.getElementById("dot");
+    btn.textContent = "...";
+    status.textContent = i18n[lang].converting;
+    dot.classList.add("err");
+    setTimeout(function () {
+      btn.textContent = btn.getAttribute(lang === "zh" ? "data-zh" : "data-en");
+      status.textContent = i18n[lang].done;
+      dot.classList.remove("err");
+    }, 900);
+  });
+  function setZoom(v) {
+    zoom = Math.max(10, Math.min(400, v));
+    document.getElementById("zoomval").textContent = zoom + "%";
+    document.querySelectorAll("#zoommode button").forEach(function (b) { b.classList.remove("on"); });
+  }
+  document.getElementById("zin").addEventListener("click", function () { setZoom(zoom + 10); });
+  document.getElementById("zout").addEventListener("click", function () { setZoom(zoom - 10); });
+  document.querySelectorAll("#zoommode button").forEach(function (b, idx) {
+    b.addEventListener("click", function () { setZoom(idx === 0 ? 77 : 100); });
+  });
+</script>
+</body>
+</html>

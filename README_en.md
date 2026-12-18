@@ -53,9 +53,12 @@ See "Comparison scripts" below to reproduce.
 - **Bilingual UI**: switch between Chinese and English with the button at the top right;
   status messages, image info and the window title update instantly. You can also pick a
   language at startup with `--lang en` (or `--lang zh`)
-- **Author badge**: the bottom-right of the window shows a shields.io-style Bilibili badge
-  (dark segment with the little TV icon + “Bilibili”, pink segment with “云樱梦海”); click it to
-  open the profile
+- **Win11 Fluent UI**: a self-drawn title bar (minimize / maximize / close) over a dark Mica
+  body with the system accent color; the window is frameless and has a drag grip at the
+  bottom-right corner for resizing
+- **Author badge**: the bottom-right of the window embeds the very same shields.io Bilibili badge
+  used on this page (dark segment with the little TV icon + “Bilibili”, pink segment with
+  “云樱梦海”); click it to open the profile
 - **CLI** (no window, for batch jobs and scheduled tasks)
   - render mode: PNG + layout JSON (column bounds, row bounds, per-cell text positions)
   - selftest mode: image + clipboard + self-check JSON
