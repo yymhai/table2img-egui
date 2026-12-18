@@ -602,19 +602,21 @@ fn main() {
                     eprintln!("写入失败: {}", e);
                     std::process::exit(2);
                 }
-                let lj = args
-                    .iter()
-                    .position(|a| a == "--layout")
-                    .and_then(|i| args.get(i + 1))
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        Path::new(&out)
-                            .with_extension("layout.json")
-                            .to_string_lossy()
-                            .to_string()
-                    });
                 let json = layout_json(&info);
-                let _ = std::fs::write(&lj, &json);
+                if !args.iter().any(|a| a == "--no-layout") {
+                    let lj = args
+                        .iter()
+                        .position(|a| a == "--layout")
+                        .and_then(|i| args.get(i + 1))
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            Path::new(&out)
+                                .with_extension("layout.json")
+                                .to_string_lossy()
+                                .to_string()
+                        });
+                    let _ = std::fs::write(&lj, &json);
+                }
                 // release 是 GUI 子系统，stdout 不可用；debug 下照旧打印
                 if cfg!(debug_assertions) {
                     println!("{}", json);

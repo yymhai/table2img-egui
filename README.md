@@ -101,3 +101,15 @@ extract_core.py    由旧版 main.rs 重新生成 src/xlsx.rs 的脚本
 - 文本统一用微软雅黑（cosmic-text + fontdb 加载 msyh.ttc）；macOS/Linux 需换成当地中文字体
 - cosmic-text 的推进宽度无 hinting，文本比 GDI/WPS 窄约 1px@2x；WPS 会裁切溢出文本，本实现改为缩小字号
 - 只还原纯色填充，不绘制默认灰色网格线
+
+## 发布与分发
+
+- **静态 CRT 构建**（免装 VC 运行库，单文件可分发）：
+  ~~~powershell
+  $env:RUSTFLAGS='-C target-feature=+crt-static'
+  cargo +stable-x86_64-pc-windows-msvc build --release --manifest-path <本目录>
+  ~~~
+  产物约 4.5 MB（动态 CRT 版 4.4 MB，渲染输出逐像素一致，差异 < 300 个抗锯齿像素）。
+- **拖放批量转换**（把 .xlsx 拖到 bat 图标上）：脚本用通配符定位 exe，避免 bat 内出现中文路径导致不同代码页乱码；
+  转换用 --no-layout，不会在图片旁边留下多余的布局 JSON。
+- **release 是 GUI 子系统**：双击不弹 cmd 窗口；CLI 结果一律写文件（stdout 不可用）。
