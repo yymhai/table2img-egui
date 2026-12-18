@@ -86,11 +86,12 @@ python scripts/compare_wps_png.py --ours egui.png --wps wps.png --layout layout.
 
 Releases 页有可直接运行的 Windows 版（静态 CRT，免装 VC 运行库）：
 
-- v0.1.0：https://github.com/feng752790544/table2img-egui/releases/tag/v0.1.0
+- v0.1.0：https://github.com/yymhai/table2img-egui/releases/tag/v0.1.0
   - table2img-egui.exe（4,549,632 字节）
-  - drag-drop.bat（拖放批量转换脚本）
+  - drag-drop-egui.bat（拖放批量转换脚本）
 
-> 仓库为私有仓库，下载链接仅对有权限的协作者可见；对外分享请先改为公开。
+> 仓库为公开仓库，Release 附件可直接下载。exe 的 SHA-256：
+> 9d213b0b9de02beb27f5db0f551cfdb13bb8c31e8b4e52a84ac0cd4bb80c4db3
 
 ## 目录
 
