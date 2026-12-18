@@ -532,46 +532,88 @@ fn install_style(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-/// B 站徽章：粉色圆角牌 + 手绘小电视图标 + 文字，悬停变亮，点击打开个人主页。
+/// B 站徽章（对齐 shields.io 样式）：左段深灰 = 白色小电视图标 + "Bilibili"，
+/// 右段粉色 = "云樱梦海"；悬停变亮，点击打开个人主页。
 fn bilibili_badge(ui: &mut egui::Ui) -> egui::Response {
-    const W: f32 = 132.0;
-    const H: f32 = 22.0;
+    const H: f32 = 24.0;
+    const W_LEFT: f32 = 88.0;
+    const W_RIGHT: f32 = 64.0;
+    const W: f32 = W_LEFT + W_RIGHT;
+    const DARK: Color32 = Color32::from_rgb(60, 60, 60);
+    const DARK_HOVER: Color32 = Color32::from_rgb(76, 76, 76);
     const PINK: Color32 = Color32::from_rgb(251, 114, 153);
     const PINK_HOVER: Color32 = Color32::from_rgb(255, 133, 170);
 
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(W, H), egui::Sense::click());
-    let bg = if resp.hovered() { PINK_HOVER } else { PINK };
+    let (dark, pink) = if resp.hovered() {
+        (DARK_HOVER, PINK_HOVER)
+    } else {
+        (DARK, PINK)
+    };
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(6), bg);
+    let r = H / 2.0;
+    const RR: u8 = 12; // CornerRadius 用 u8（H/2 = 12px）
 
-    // 小电视图标：两根天线 + 白色机身 + 粉色眼睛
+    // 左段（深灰）：整段圆角，再用方块把右端补成直角
+    let left = Rect::from_min_size(rect.left_top(), Vec2::new(W_LEFT, H));
+    p.rect_filled(left, CornerRadius::same(RR), dark);
+    p.rect_filled(
+        Rect::from_min_size(
+            left.right_top() - Vec2::new(r, 0.0),
+            Vec2::new(r, H),
+        ),
+        CornerRadius::ZERO,
+        dark,
+    );
+
+    // 右段（粉色）：整段圆角，再用方块把左端补成直角
+    let right = Rect::from_min_size(
+        rect.left_top() + Vec2::new(W_LEFT, 0.0),
+        Vec2::new(W_RIGHT, H),
+    );
+    p.rect_filled(right, CornerRadius::same(RR), pink);
+    p.rect_filled(
+        Rect::from_min_size(right.left_top(), Vec2::new(r, H)),
+        CornerRadius::ZERO,
+        pink,
+    );
+
+    // 白色小电视图标：天线 + 机身轮廓 + 两只眼睛
     let icon = Rect::from_min_size(
-        rect.left_top() + Vec2::new(8.0, 7.0),
-        Vec2::new(12.0, 9.0),
+        rect.left_top() + Vec2::new(9.0, 8.0),
+        Vec2::new(14.0, 11.0),
     );
     p.line_segment(
-        [
-            icon.left_top(),
-            icon.left_top() + Vec2::new(-2.5, -3.0),
-        ],
-        Stroke::new(1.4_f32, Color32::WHITE),
+        [icon.left_top(), icon.left_top() + Vec2::new(-2.5, -3.5)],
+        Stroke::new(1.5_f32, Color32::WHITE),
     );
     p.line_segment(
-        [
-            icon.right_top(),
-            icon.right_top() + Vec2::new(2.5, -3.0),
-        ],
-        Stroke::new(1.4_f32, Color32::WHITE),
+        [icon.right_top(), icon.right_top() + Vec2::new(2.5, -3.5)],
+        Stroke::new(1.5_f32, Color32::WHITE),
     );
-    p.rect_filled(icon, CornerRadius::same(2), Color32::WHITE);
-    p.circle_filled(icon.center() - Vec2::new(2.3, 0.0), 1.1, bg);
-    p.circle_filled(icon.center() + Vec2::new(2.3, 0.0), 1.1, bg);
+    p.rect_stroke(
+        icon,
+        CornerRadius::same(2),
+        Stroke::new(1.6_f32, Color32::WHITE),
+        egui::StrokeKind::Middle,
+    );
+    p.circle_filled(icon.center() - Vec2::new(2.6, 0.0), 1.15, Color32::WHITE);
+    p.circle_filled(icon.center() + Vec2::new(2.6, 0.0), 1.15, Color32::WHITE);
 
+    // 左段文字
     p.text(
-        rect.left_top() + Vec2::new(25.0, H / 2.0),
+        rect.left_top() + Vec2::new(29.0, H / 2.0),
         Align2::LEFT_CENTER,
-        "哔哩哔哩 · 云樱梦海",
-        FontId::proportional(11.0),
+        "Bilibili",
+        FontId::proportional(12.0),
+        Color32::WHITE,
+    );
+    // 右段文字
+    p.text(
+        rect.left_top() + Vec2::new(W_LEFT + 8.0, H / 2.0),
+        Align2::LEFT_CENTER,
+        "云樱梦海",
+        FontId::proportional(12.0),
         Color32::WHITE,
     );
     resp
