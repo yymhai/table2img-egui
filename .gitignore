@@ -1,0 +1,7 @@
+/target
+/out
+__pycache__/
+*.pyc
+*.exe
+sessions/
+wps_ref*.pdf

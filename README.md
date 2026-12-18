@@ -1,0 +1,103 @@
+# table2img · 跨平台原型（Rust + egui）
+
+把 .xlsx 工作表**原样**渲染成高清 PNG 的小工具。本仓库是 Windows 版 table2img
+（原生 Win32/GDI，exe 约 423 KB）的**跨平台原型**：数据层复用同一套纯 Rust 代码，
+渲染层换成 **tiny-skia（矩形/边框）+ cosmic-text（文本排版与栅格化）**，
+外壳换成 **egui/eframe（窗口、拖放、预览）+ arboard（剪贴板图片）**。
+
+![preview](docs/preview.png)
+
+## 为什么做这个
+
+原版绑定 Win32/GDI，只能在 Windows 上跑；调研结论是「继续用 Rust，GUI 首选 egui/eframe」。
+这个原型先回答一个关键问题：**换了渲染栈之后，中文表格的还原度还能和 WPS 对齐吗？**
+
+答案：**能**（Windows 实测，误差 ≤ 0.5px@1x）。
+
+## 实测对齐数据（Windows，2 倍输出）
+
+| 比对对象 | 指标 | 结果 |
+| --- | --- | --- |
+| WPS COM 列宽/行高 | 逐列逐行换算像素 | 14/14 列、28/28 行**全等** |
+| WPS 自己导出的工作表 PNG（屏幕渲染） | 文字墨迹 dx / dy | dx 中位 +1px、dy 中位 **0px**（≤0.5px@1x） |
+| 旧 GDI 版（同口径对照） | dx / dy | dx 0px、dy +1px@2x |
+| 本原型 vs 旧 GDI 版 | dx / dy | dx 中位 0px（≤1px）、dy 中位 −1px@2x |
+
+复现命令见下方「比对脚本」。
+
+## 功能
+
+- **拖放即转**：把 .xlsx 拖进窗口 → 同目录生成同名 .png → 窗口内预览
+- **自动适配窗口**：预览按可用区域等比缩放，可切「原始大小」并用 ± 缩放（超出即出滚动条）
+- **复制图片**：原分辨率 RGBA 写入剪贴板，可直接 Ctrl+V 粘贴到聊天/文档
+- **打开图片**：用系统默认看图程序打开生成的 PNG
+- **原样还原工作表**：合并单元格、纯色填充（含主题色 tint）、字体（字号/粗体/颜色）、
+  边框、水平/垂直对齐、数字格式、公式内置求值
+- **渲染口径与 Excel/WPS 一致**
+  - 列宽：px = floor((256*w + floor(128/MDW)) / 256 * MDW)，MDW 取 Normal 字体 0-9 的最大数字宽
+  - 行高：只认带 customHeight 的 ht，pt → px 向下取整
+  - 主题色：在 HSL 亮度上应用 tint
+- **CLI**（无窗口，便于批处理/定时任务）
+  - render 模式：出 PNG + 布局 JSON（列边界、行边界、每格文字位置）
+  - selftest 模式：出图 + 写剪贴板 + 自检 JSON
+
+## 构建
+
+依赖 Rust 工具链。Windows 上本仓库固定用 **MSVC** 工具链（见 rust-toolchain.toml）：
+
+~~~powershell
+cargo +stable-x86_64-pc-windows-msvc build --release --manifest-path <本目录>
+~~~
+
+> 为什么不用默认的 gnu 工具链：装了 binutils 的机器上 gnu 也能编；没装的机器会在
+> parking_lot_core 阶段报 error calling dlltool，换 MSVC 即可。
+
+产物：target/release/table2img-egui.exe（Linux/macOS 同名无后缀）。
+
+## 用法
+
+~~~powershell
+# 窗口模式（可带 xlsx 路径，启动即转换并预览）
+./target/release/table2img-egui [book.xlsx]
+
+# 无窗口渲染 + 导出布局 JSON
+./target/release/table2img-egui --render book.xlsx --scale 2 --out out.png --layout out.json
+
+# 自检：出图 + 剪贴板 + JSON
+./target/release/table2img-egui --selftest book.xlsx result.json
+~~~
+
+> release 构建在 Windows 上是 **GUI 子系统**：双击不会弹 cmd 窗口；副作用是 stdout 不可用，
+> 所以 CLI 模式的结果都写文件（不指定路径时写在输出文件旁边）。
+
+## 比对脚本（怎么验证与 WPS 对齐）
+
+| 脚本 | 用途 |
+| --- | --- |
+| scripts/compare_wps_png.py | 与 **WPS 自己导出的工作表 PNG**（屏幕渲染）逐格比对文字墨迹位置 —— 推荐口径 |
+| scripts/compare_png.py | 两张渲染图互比（原型 vs 旧 GDI 版） |
+| scripts/compare_wps.py | 与 WPS **打印 PDF** 比对（打印会整体缩放且边框画在格内，仅作参考） |
+
+~~~powershell
+python scripts/compare_wps_png.py --ours egui.png --wps wps.png --layout layout.json --scale 2
+~~~
+
+## 目录
+
+~~~
+src/main.rs        渲染层 + CLI（调用数据层、输出 PNG）
+src/gui.rs         egui 窗口：标题栏 / 工具条 / 状态区 / 自适应预览 / 缩放条
+src/xlsx.rs        纯 Rust 数据层：zip/XML/样式/主题/工作表/公式求值（自 Win32 版抽出）
+src/png.rs         PNG 编码（纯 Rust，只依赖 flate2）
+scripts/           与 WPS 的逐格比对脚本
+examples/          最小复现（字形位图调试）
+extract_core.py    由旧版 main.rs 重新生成 src/xlsx.rs 的脚本
+~~~
+
+## 已知限制
+
+- 只支持 .xlsx（不支持 .xls/.csv），只渲染第一个工作表
+- 公式支持有限：四则运算、括号、单元格引用、SUM(区域)
+- 文本统一用微软雅黑（cosmic-text + fontdb 加载 msyh.ttc）；macOS/Linux 需换成当地中文字体
+- cosmic-text 的推进宽度无 hinting，文本比 GDI/WPS 窄约 1px@2x；WPS 会裁切溢出文本，本实现改为缩小字号
+- 只还原纯色填充，不绘制默认灰色网格线
