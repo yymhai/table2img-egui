@@ -13,6 +13,8 @@ arboard (clipboard image)**.
 
 ![preview](docs/preview.png)
 
+> Win11 Fluent UI (self-drawn title bar, light Mica, system corner rounding). Design mockup: [docs/design/table2img-egui-fluent.html](docs/design/table2img-egui-fluent.html) · [full-page screenshot](docs/design/preview.png)
+
 
 ## Why this prototype
 

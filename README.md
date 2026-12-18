@@ -11,6 +11,8 @@
 
 ![preview](docs/preview.png)
 
+> Win11 Fluent 界面（自绘标题栏 + 浅色 Mica + 系统圆角）。设计稿：[docs/design/table2img-egui-fluent.html](docs/design/table2img-egui-fluent.html) · [整页截图](docs/design/preview.png)
+
 
 ## 为什么做这个
 
