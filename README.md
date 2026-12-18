@@ -97,12 +97,14 @@ python scripts/compare_wps_png.py --ours egui.png --wps wps.png --layout layout.
 
 Releases 页有可直接运行的 Windows 版（静态 CRT，免装 VC 运行库）：
 
-- v0.1.0：https://github.com/yymhai/table2img-egui/releases/tag/v0.1.0
-  - table2img-egui.exe（4,549,632 字节）
+- **v0.3.0（最新）**：https://github.com/yymhai/table2img-egui/releases/tag/v0.3.0 —— Win11 Fluent 界面（浅色、系统圆角、中英双语、内嵌 B 站徽章）
+  - table2img-egui.exe（4,596,224 字节）
   - drag-drop-egui.bat（拖放批量转换脚本）
+- v0.2.0：https://github.com/yymhai/table2img-egui/releases/tag/v0.2.0 —— 中英双语界面
+- v0.1.0：https://github.com/yymhai/table2img-egui/releases/tag/v0.1.0 —— 首个 Rust + egui 原型
 
-> 仓库为公开仓库，Release 附件可直接下载。exe 的 SHA-256：
-> 9d213b0b9de02beb27f5db0f551cfdb13bb8c31e8b4e52a84ac0cd4bb80c4db3
+> 仓库为公开仓库，Release 附件可直接下载。v0.3.0 exe 的 SHA-256：
+> e63296ba3d1b16bd3eb965c23c48e17204f6a135ba608d5535c1bfa4ab223acc
 
 ## 目录
 

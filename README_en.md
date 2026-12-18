@@ -114,12 +114,14 @@ python scripts/compare_wps_png.py --ours egui.png --wps wps.png --layout layout.
 
 The Releases page ships a ready-to-run Windows build (static CRT, no VC runtime required):
 
-- v0.1.0: https://github.com/yymhai/table2img-egui/releases/tag/v0.1.0
-  - table2img-egui.exe (4,549,632 bytes)
+- **v0.3.0 (latest)**: https://github.com/yymhai/table2img-egui/releases/tag/v0.3.0 -- Win11 Fluent UI (light theme, system rounded corners, bilingual, embedded Bilibili badge)
+  - table2img-egui.exe (4,596,224 bytes)
   - drag-drop-egui.bat (drag & drop batch conversion script)
+- v0.2.0: https://github.com/yymhai/table2img-egui/releases/tag/v0.2.0 -- bilingual UI
+- v0.1.0: https://github.com/yymhai/table2img-egui/releases/tag/v0.1.0 -- first Rust + egui prototype
 
 > The repository is public and the release assets can be downloaded directly. SHA-256 of the
-> exe: 9d213b0b9de02beb27f5db0f551cfdb13bb8c31e8b4e52a84ac0cd4bb80c4db3
+> v0.3.0 exe: e63296ba3d1b16bd3eb965c23c48e17204f6a135ba608d5535c1bfa4ab223acc
 
 ## Layout
 
